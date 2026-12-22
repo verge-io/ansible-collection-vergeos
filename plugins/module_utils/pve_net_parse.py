@@ -29,7 +29,7 @@ not the bridge name. `segment` is what downstream mapping keys on.
 
 Proxmox NIC syntax (qm.conf / `qm config`)::
 
-    netN: <model>=<MAC>[,bridge=<br>][,tag=<vlan>][,trunks=<v;v;v>]
+    netN: <model>=<MAC>[,bridge=<br>][,tag=<vlan>][,trunks=<v[-v];v>]
           [,firewall=<0|1>][,mtu=<n>][,rate=<MB/s>][,queues=<n>]
           [,link_down=<0|1>][,macaddr=<MAC>]
 
@@ -114,23 +114,60 @@ def _bool_flag(opts, key, default=False):
     return raw not in ("0", "false", "no")
 
 
+TRUNK_TOKEN_RE = re.compile(r"^([0-9]+)(?:-([0-9]+))?$")
+
+
 def parse_trunks(raw):
-    """Proxmox writes trunk VLAN lists as `10;20;30`."""
+    """Proxmox writes trunk VLAN lists as `10;20;30`.
+
+    An entry may also be a range: qemu-server's pattern for the option
+    accepts `10-20;30`, and `2-4094` is a valid trunk. Ranges are
+    expanded, so the result is every VLAN the port carries.
+    """
     if not raw:
         return []
-    out = []
+    out = set()
     for token in raw.split(";"):
         token = token.strip()
         if not token:
             continue
-        try:
-            vlan = int(token)
-        except ValueError as exc:
-            raise NetParseError("trunks contains non-integer %r" % token) from exc
-        if not 1 <= vlan <= 4094:
-            raise NetParseError("trunk VLAN %d out of range 1-4094" % vlan)
-        out.append(vlan)
-    return sorted(set(out))
+        match = TRUNK_TOKEN_RE.match(token)
+        if not match:
+            raise NetParseError("trunks entry %r is not a VLAN id or range"
+                                % token)
+        low = int(match.group(1))
+        high = int(match.group(2)) if match.group(2) is not None else low
+        for vlan in (low, high):
+            if not 1 <= vlan <= 4094:
+                raise NetParseError("trunk VLAN %d out of range 1-4094" % vlan)
+        if high < low:
+            raise NetParseError("trunk range %r runs backwards" % token)
+        out.update(range(low, high + 1))
+    return sorted(out)
+
+
+def format_trunks(vlans):
+    """Write a trunk VLAN list back in Proxmox notation, ranges folded.
+
+    `[10, 11, 12, 30]` becomes `10-12;30`. A `2-4094` trunk expands to
+    4093 VLANs, which is no use in a refusal reason as a Python list.
+    Anything that is not a list of integers is returned as `str()`.
+    """
+    if isinstance(vlans, str):
+        return vlans
+    try:
+        ordered = sorted({int(v) for v in vlans or []})
+    except (TypeError, ValueError):
+        return str(vlans)
+    runs = []
+    for vlan in ordered:
+        if runs and vlan == runs[-1][1] + 1:
+            runs[-1][1] = vlan
+        else:
+            runs.append([vlan, vlan])
+    return ";".join(
+        str(low) if low == high else "%d-%d" % (low, high)
+        for low, high in runs)
 
 
 def segment_id(bridge, tag, trunks):

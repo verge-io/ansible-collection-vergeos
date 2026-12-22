@@ -11,6 +11,7 @@ __metaclass__ = type
 import pytest
 
 from ansible_collections.vergeio.vergeos.plugins.module_utils import netmap
+from ansible_collections.vergeio.vergeos.plugins.module_utils import netmap_resolve
 from ansible_collections.vergeio.vergeos.plugins.module_utils import pve_net_parse as pnp
 from ansible_collections.vergeio.vergeos.plugins.module_utils import pve_topology as top
 from ansible_collections.vergeio.vergeos.plugins.module_utils.netmap import PolicyError
@@ -547,6 +548,24 @@ def test_trunk_synthesis_is_blocked_by_default():
     assert d["resolver"] == "trunk"
     assert "trunk" in d["why"]
     assert "out of scope" in d["why"]
+
+
+def test_full_range_trunk_refusal_names_the_range():
+    """A `trunks=2-4094` port carries 4093 VLANs. The reason says 2-4094."""
+    n = nic(segment="vmbr0:trunk", tag=None, trunks=list(range(2, 4095)))
+    d = only(run([n], {}, INVENTORY, {"order": ["vlan", "synthesize"]}))
+    assert d["action"] == "refuse"
+    assert d["resolver"] == "trunk"
+    assert "carrying 2-4094." in d["why"]
+    assert len(d["why"]) < 200
+
+
+def test_trunk_synthesis_block_names_the_range():
+    blocked = netmap_resolve._synthesis_refused(
+        nic(segment="vmbr0:trunk", tag=None, trunks=[10, 11, 12, 30]),
+        None, "any")
+    assert blocked["blocked"] is True
+    assert "carrying 10-12;30;" in blocked["why"]
 
 
 def test_trunk_is_not_mapped_onto_the_bridge_name():

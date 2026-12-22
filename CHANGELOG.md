@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`proxmox_net_config`: a VLAN range in `trunks` is parsed**. Proxmox accepts ranges in a NIC's `trunks` option (`trunks=10-20;30`, `trunks=2-4094`). `parse_trunks()` read every entry as a single VLAN id, so one such NIC failed the whole config with `trunks contains non-integer '10-20'` and no NIC was parsed. A range is now expanded into the VLANs it carries, and the NIC is a trunk segment that `network_map` refuses, as documented. A backwards range or a bound outside 1-4094 is still refused. `network_map` writes the trunk list in the same notation in its refusal reason (`carrying 2-4094`), not as a list of 4093 numbers.
+
 ## [2.3.0] - 2026-11-25
 
 ### Added

@@ -116,6 +116,62 @@ def test_empty_trunks_is_not_a_trunk_port():
     assert one("virtio=AA:BB:CC:DD:EE:01,bridge=vmbr0,trunks=")["trunks"] == []
 
 
+def test_trunk_range_is_expanded():
+    """qemu-server accepts `lo-hi` entries in trunks, e.g. `10-12;30`."""
+    n = one("virtio=AA:BB:CC:DD:EE:01,bridge=vmbr0,trunks=10-12;30")
+    assert n["trunks"] == [10, 11, 12, 30]
+    assert n["segment"] == "vmbr0:trunk"
+
+
+def test_full_trunk_range_is_a_trunk_port():
+    n = one("virtio=AA:BB:CC:DD:EE:01,bridge=vmbr0,trunks=2-4094")
+    assert n["trunks"] == list(range(2, 4095))
+    assert n["segment"] == "vmbr0:trunk"
+
+
+def test_overlapping_trunk_entries_are_merged():
+    assert pnp.parse_trunks("20;10-20;15-25") == list(range(10, 26))
+
+
+def test_single_vlan_range_is_one_vlan():
+    assert pnp.parse_trunks("7-7") == [7]
+
+
+def test_bad_trunk_ranges_are_refused():
+    for raw in ("20-10", "0-10", "10-4095", "10-", "-10", "10-20-30",
+                "10--20", "a-b"):
+        with pytest.raises(NetParseError):
+            pnp.parse_trunks(raw)
+
+
+def test_trunk_range_does_not_fail_the_other_nics():
+    """One NIC with a range trunk used to fail the whole config."""
+    nics = pnp.parse_config(
+        "net0: virtio=AA:BB:CC:DD:EE:01,bridge=vmbr0,tag=20\n"
+        "net1: virtio=AA:BB:CC:DD:EE:02,bridge=vmbr0,trunks=10-20;30\n")
+    assert [n["segment"] for n in nics] == ["vmbr0.20", "vmbr0:trunk"]
+    assert nics[1]["trunks"] == list(range(10, 21)) + [30]
+
+
+def test_format_trunks_folds_runs_back_into_ranges():
+    assert pnp.format_trunks([30, 10, 11, 12]) == "10-12;30"
+    assert pnp.format_trunks(list(range(2, 4095))) == "2-4094"
+    assert pnp.format_trunks([10, 20]) == "10;20"
+    assert pnp.format_trunks([]) == ""
+
+
+def test_format_trunks_round_trips_parse_trunks():
+    for raw in ("10", "10;20", "10-12;30", "2-4094", "1;3-5;7"):
+        assert pnp.format_trunks(pnp.parse_trunks(raw)) == raw
+
+
+def test_format_trunks_leaves_unexpected_values_readable():
+    assert pnp.format_trunks(["10", 11]) == "10-11"
+    assert pnp.format_trunks(["x"]) == "['x']"
+    assert pnp.format_trunks(None) == ""
+    assert pnp.format_trunks("10-20") == "10-20"
+
+
 # ------------------------------------------------------- other options
 def test_mtu_is_captured():
     assert one("virtio=AA:BB:CC:DD:EE:01,bridge=vmbr0,mtu=9000")["mtu"] == 9000

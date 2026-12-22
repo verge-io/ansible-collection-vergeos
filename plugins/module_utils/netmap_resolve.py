@@ -9,6 +9,10 @@ __metaclass__ = type
 import ipaddress
 import re
 
+from ansible_collections.vergeio.vergeos.plugins.module_utils.pve_net_parse import (
+    format_trunks,
+)
+
 RESOLVERS = ("explicit", "alias", "vlan", "name", "synthesize")
 CONFIDENCE_RANK = {"name-only": 0, "host": 1, "sdn": 2, "authoritative": 3}
 VNET_TYPES = ("internal", "external", "dmz")
@@ -214,7 +218,7 @@ def _synthesis_refused(nic, facts, floor):
         return _blocked(
             "segment is a VLAN trunk carrying %s; a single vnet cannot "
             "represent it, and trunk translation is out of scope"
-            % nic["trunks"])
+            % format_trunks(nic["trunks"]))
     if not facts:
         return _blocked(
             "no host topology facts for segment %r -- nothing to build from"

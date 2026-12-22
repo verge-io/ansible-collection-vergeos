@@ -54,6 +54,9 @@ from ansible_collections.vergeio.vergeos.plugins.module_utils.netmap_resolve imp
     proposed_rate_limit,
     vlan_id_for_match,
 )
+from ansible_collections.vergeio.vergeos.plugins.module_utils.pve_net_parse import (
+    format_trunks,
+)
 
 DEFAULT_POLICY = {
     "order": ["explicit", "alias", "vlan", "name"],
@@ -186,7 +189,7 @@ def _decide(vm_name, nic, segments, inv, policy, creates):
             base, action="refuse", target=None, resolver="trunk",
             why="segment %r is a VLAN trunk carrying %s. Trunk translation "
                 "is out of scope: a trunk has no single VergeOS vnet."
-                % (nic.get("segment"), nic.get("trunks"))), nic)
+                % (nic.get("segment"), format_trunks(nic.get("trunks")))), nic)
 
     if not nic.get("connected"):
         # Deliberately isolated on the source. Honouring that is the whole
